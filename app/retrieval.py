@@ -125,10 +125,17 @@ def open_index(path: Path):
 
 
 def search(query: str) -> list[dict]:
-    """質問を埋め込み、近いページと同じ資料の前後1ページを返す。"""
-    # ベクトル検索のヒットを展開し、前後ページを文脈として返す。
-    hits = _search_hits(query)
-    return expand_search_hits(hits)
+    """質問を埋め込み、近いページを最大RAG_TOP_K件返す。"""
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("検索語が空です。")
+    with open_index(RAG_DB) as db:
+        vector = embed_text(query.strip(), "RETRIEVAL_QUERY")
+        rows = db.execute("""
+            SELECT page_id, document_id, lecture, document_title, section, title, page, content,
+                   vec_distance_cosine(embedding, ?) AS distance
+            FROM chunks ORDER BY distance, page_id LIMIT ?
+        """, (sqlite_vec.serialize_float32(vector), RAG_TOP_K))
+        return [dict(row) for row in rows]
 
 
 def _search_hits(query: str) -> list[dict]:
